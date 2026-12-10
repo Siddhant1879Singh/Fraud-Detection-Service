@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fraud Detection Service</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1b1f24;--mute:#667085;--line:#e3e6ea;--accent:#2f5bea;--bad:#d92d20;--ok:#12805c}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--text:#e8eaed;--mute:#9aa3af;--line:#2a3039;--accent:#7c9bff;--bad:#ff6b5e;--ok:#3ccf9a}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+main{max-width:880px;margin:0 auto;padding:28px 16px 48px}h1{margin:0 0 4px;font-size:26px}
+.sub{color:var(--mute);margin:0 0 20px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+h2{font-size:16px;margin:0 0 10px}.chips{display:flex;gap:10px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);border-radius:10px;padding:8px 12px}.chip b{display:block;font-size:20px}.chip span{color:var(--mute);font-size:12px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:7px 12px}
+button.p{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}button:hover{filter:brightness(.95)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}label{display:block;font-size:12px;color:var(--mute);margin:8px 0 3px}
+input,textarea{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+textarea{min-height:70px;font-family:ui-monospace,monospace;font-size:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.score{font-size:40px;font-weight:700}.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-weight:600;font-size:13px;color:#fff}
+.bar{position:relative;height:14px;background:var(--line);border-radius:99px;margin:12px 0}.fill{height:100%;border-radius:99px}
+.mark{position:absolute;top:-4px;width:2px;height:22px;background:var(--text)}.note{color:var(--mute);font-size:12px}
+.f{display:grid;grid-template-columns:110px 1fr 70px;gap:8px;align-items:center;margin:5px 0;font-size:13px}
+.track{position:relative;height:12px}.track i{position:absolute;top:0;height:100%;border-radius:3px}.track:after{content:"";position:absolute;left:50%;top:-2px;width:1px;height:16px;background:var(--mute)}
+#err{color:var(--bad)}[hidden]{display:none}a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+  <h1>🛡️ Fraud Detection Service</h1>
+  <p class="sub">An XGBoost model scores card transactions in real time and explains each decision with SHAP. Trained on the public Credit Card Fraud dataset (284,807 transactions) using a time-based split.</p>
+
+  <div class="card"><h2>Model performance on the held-out test period</h2><div class="chips" id="chips">Loading…</div></div>
+
+  <div class="card">
+    <h2>1. Pick a real transaction from the test period</h2>
+    <div class="row" id="samples">Loading samples…</div>
+    <p class="note">These were picked at random, not cherry-picked. The true label is revealed only after scoring.</p>
+    <h2 style="margin-top:14px">2. Or edit the values</h2>
+    <div class="grid"><div><label>Amount</label><input id="amount" type="number" step="0.01"></div>
+    <div><label>Time (seconds since first transaction)</label><input id="time" type="number"></div></div>
+    <label>V1–V28 (28 comma-separated numbers; anonymised PCA features)</label><textarea id="v"></textarea>
+    <div class="row" style="margin-top:12px"><button class="p" id="go">Score transaction</button></div>
+    <div id="err"></div>
+  </div>
+
+  <div class="card" id="out" hidden>
+    <h2>Result</h2>
+    <div class="score" id="sc"></div><span class="badge" id="bd"></span>
+    <div class="bar"><div class="fill" id="fill"></div><div class="mark" id="mk" title="Alert threshold"></div></div>
+    <p class="note" id="thr"></p><p id="truth"></p>
+    <h2 style="margin-top:14px">Why? Top factors (SHAP)</h2>
+    <p class="note">Red pushes toward fraud, green pushes toward legitimate. Values are in log-odds.</p>
+    <div id="fx"></div>
+  </div>
+
+  <p class="note">The alert threshold flags the top 5% highest-risk transactions, matching a fixed manual-review budget. Interactive API docs: <a href="/docs">/docs</a>. This is a demo, not a production fraud system.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let ctx = null, truth = null, samples = [];
+const pct = x => (x * 100).toFixed(1) + "%";
+
+fetch("/demo/info").then(r => r.json()).then(m => {
+  const t = m.test_metrics, e = t.xgb_engineered, b = t.logreg_baseline;
+  const rk = Object.keys(e).find(k => k.startsWith("recall_at"));
+  const chip = (v, l) => `<div class="chip"><b>${v}</b><span>${l}</span></div>`;
+  $("chips").innerHTML = chip(e.pr_auc.toFixed(2), "PR-AUC (baseline " + b.pr_auc.toFixed(2) + ")")
+    + chip(pct(e[rk]), "Fraud recall, top 5% alerts") + chip(e.roc_auc.toFixed(3), "ROC-AUC")
+    + chip(m.rows.test.toLocaleString(), "Test transactions");
+}).catch(() => $("chips").textContent = "Model info unavailable.");
+
+fetch("/static/samples.json").then(r => r.json()).then(s => {
+  samples = s; $("samples").innerHTML = "";
+  s.forEach((x, i) => { const b = document.createElement("button"); b.textContent = x.label;
+    b.onclick = () => load(i); $("samples").appendChild(b); });
+}).catch(() => $("samples").textContent = "No samples found - run scripts/make_samples.py.");
+
+function load(i) {
+  const s = samples[i]; ctx = s.context; truth = s.actual;
+  $("amount").value = s.amount; $("time").value = s.time; $("v").value = s.v.join(", ");
+  $("out").hidden = true; $("err").textContent = "";
+}
+["amount", "time", "v"].forEach(id => $(id).addEventListener("input", () => { ctx = null; truth = null; }));
+
+$("go").onclick = async () => {
+  $("err").textContent = "";
+  const v = $("v").value.split(",").map(x => parseFloat(x.trim()));
+  if (v.length !== 28 || v.some(isNaN)) { $("err").textContent = "Enter exactly 28 numeric V values."; return; }
+  const body = { amount: parseFloat($("amount").value), time: parseFloat($("time").value), v };
+  if (isNaN(body.amount) || isNaN(body.time)) { $("err").textContent = "Amount and time are required."; return; }
+  if (ctx) body.context = ctx;
+  $("go").disabled = true;
+  try {
+    const r = await fetch("/demo/score", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Invalid input");
+    show(j);
+  } catch (e) { $("err").textContent = e.message; }
+  $("go").disabled = false;
+};
+
+function show(j) {
+  $("out").hidden = false;
+  $("sc").textContent = pct(j.risk_score);
+  const bd = $("bd"); bd.textContent = j.flagged ? "FLAGGED FOR REVIEW" : "Not flagged";
+  bd.style.background = j.flagged ? "var(--bad)" : "var(--ok)";
+  $("fill").style.width = Math.max(1, j.risk_score * 100) + "%";
+  $("fill").style.background = j.flagged ? "var(--bad)" : "var(--ok)";
+  $("mk").style.left = Math.min(j.threshold * 100, 99) + "%";
+  $("thr").textContent = "Alert threshold: " + pct(j.threshold) + " · scored in " + j.latency_ms + " ms";
+  $("truth").textContent = truth ? "Actual label in the dataset: " + truth + "." : "";
+  const max = Math.max(...j.top_factors.map(f => Math.abs(f.shap_value)), 0.01);
+  $("fx").innerHTML = "";
+  j.top_factors.forEach(f => {
+    const w = Math.abs(f.shap_value) / max * 50, pos = f.shap_value > 0;
+    const d = document.createElement("div"); d.className = "f";
+    d.innerHTML = '<span></span><div class="track"><i></i></div><span></span>';
+    d.children[0].textContent = f.feature + " = " + (+f.value.toFixed(2));
+    const i = d.querySelector("i"); i.style.width = w + "%"; i.style.left = pos ? "50%" : (50 - w) + "%";
+    i.style.background = pos ? "var(--bad)" : "var(--ok)";
+    d.children[2].textContent = (pos ? "+" : "") + f.shap_value.toFixed(2);
+    $("fx").appendChild(d);
+  });
+  $("out").scrollIntoView({ behavior: "smooth" });
+}
+</script>
+</body>
+</html>

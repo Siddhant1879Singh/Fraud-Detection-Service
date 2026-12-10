@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: fraud-detection
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: API_KEY
+        generateValue: true

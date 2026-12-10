@@ -1,0 +1,12 @@
+data/*.csv
+mlruns/
+*.db
+__pycache__/
+.env
+.venv/
+space/
+# keep only the trained model files from artifacts/
+artifacts/*
+!artifacts/model.json
+!artifacts/metadata.json
+!artifacts/.gitkeep
