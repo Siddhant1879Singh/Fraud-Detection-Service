@@ -59,7 +59,7 @@ services:
       dockerfile: Dockerfile.train
     image: fraud-service:latest
     profiles: ["train"]
-    command: python -m fraud.train --data /app/data/creditcard.csv --out /app/artifacts
+    command: python -m fraud.train --train-transaction /app/data/train_transaction.csv --train-identity /app/data/train_identity.csv --out /app/artifacts
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
     volumes:

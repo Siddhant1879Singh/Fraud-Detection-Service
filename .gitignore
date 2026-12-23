@@ -1,12 +1,17 @@
 data/*.csv
+data/**/*.csv
 mlruns/
 *.db
+*.log
 __pycache__/
+.pytest_cache/
 .env
 .venv/
 space/
-# keep only the trained model files from artifacts/
+# keep only the trained model and preprocessor artifacts
 artifacts/*
 !artifacts/model.json
+!artifacts/model.joblib
+!artifacts/preprocessor.joblib
 !artifacts/metadata.json
 !artifacts/.gitkeep
